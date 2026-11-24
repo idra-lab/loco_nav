@@ -1,45 +1,27 @@
 <?xml version="1.0"?>
 
 <robot name="limo" xmlns:xacro="http://ros.org/wiki/xacro">
-
+	<!-- arguments -->
 	<xacro:arg name="robot_id" default="" />
-
 	<xacro:arg name="sensors" default="true" />
 
+	<!-- constants -->
+    <xacro:include filename="$(find limo_description)/urdf/const.xacro"/>
 
 	<xacro:macro name="limo_robot" params='robot_id'>
 		<!-- defines limo wheel, laser, depth camera, imu macros-->
-		<xacro:include filename="$(find limo_description)/urdf/limo.xacro" />
+		<xacro:include filename="$(find limo_description)/urdf/limo_macro.xacro" />
 
-		<!-- Variables -->
-		<xacro:property name="M_PI" value="3.14159" />
-
-		<!-- Vehicle Geometries -->
-		<xacro:property name="base_x_size" value="0.13" />
-		<xacro:property name="base_y_size" value="0.12" />
-		<xacro:property name="base_z_size" value="0.1" />
-
-		<xacro:property name="wheelbase" value="0.2" />
-		<xacro:property name="track" value="0.13" />
-		<xacro:property name="wheel_vertical_offset" value="-0.10" />
-		<xacro:property name="base_mass" value="2.1557" />
-
-		<xacro:property name="wheel_length" value="0.045" />
-		<xacro:property name="wheel_radius" value="0.045" />
-
-		<!-- Base link -->
+		<!-- Base link (has no mass) -->
 		<link name="limo${robot_id}/base_link">
 			<visual>
 				<origin xyz="0 0 -0.15" rpy="0 0 1.57" />
 				<geometry>
 					<mesh filename="file://$(find limo_description)/meshes/limo_base.dae"
 						scale="1 1 1" />
-
 				</geometry>
 			</visual>
 			<collision>
-				<!--origin
-				xyz="0 0 -0.15" rpy="0 0 1.57" /-->
 				<origin xyz="0 0 -0.15" rpy="0 0 1.57" />
 				<geometry>
 					<mesh filename="file://$(find limo_description)/meshes/limo_base.dae"
@@ -57,7 +39,6 @@
 					izz="0.96" />
 			</inertial>
 		</link>
-
 		<joint name="limo${robot_id}/inertial_joint" type="fixed">
 			<origin xyz="0 0 0" rpy="0 0 0" />
 			<parent link="limo${robot_id}/base_link" />
@@ -71,20 +52,7 @@
 			<origin xyz="0.0 0.0 -0.15" rpy="0 0 0"/>
 	    </joint>
 
-		<xacro:limo_laser parent_prefix="limo${robot_id}/base_link"
-			frame_prefix="limo${robot_id}/laser">
-			<origin xyz="0.103 0 -0.034" rpy="0 0 0" />
-		</xacro:limo_laser>
-
-		<xacro:limo_depth_camera parent_prefix="limo${robot_id}/base_link"
-			frame_prefix="limo${robot_id}/depth_camera">
-			<origin xyz="0.084 0 0.03" rpy="0 0 0" />
-		</xacro:limo_depth_camera>
-
-		<xacro:limo_imu parent_prefix="limo${robot_id}/base_link" frame_prefix="limo${robot_id}/imu">
-			<origin xyz="0.0 0 -0.1" rpy="0 0 0" />
-		</xacro:limo_imu>
-
+		<!-- Instantiate 4 wheels -->
 		<xacro:limo_wheel parent_prefix="limo${robot_id}/base_link"
 			wheel_prefix="limo${robot_id}/front_left" reflect="1">
 			<origin xyz="${wheelbase/2} ${track/2} ${wheel_vertical_offset}" rpy="0 0  0" />
@@ -105,14 +73,14 @@
 			<origin xyz="${-wheelbase/2} ${-track/2} ${wheel_vertical_offset}" rpy="${M_PI} 0 0" />
 		</xacro:limo_wheel>
 
-
+	    <!-- Actuator configurations -->
 		<xacro:include filename="$(find limo_description)/urdf/limo_transmission.gazebo" />
-		<!-- Actuator configurations -->
 		<xacro:limo_wheel_transmission wheel_prefix="limo${robot_id}/front_right" />
 		<xacro:limo_wheel_transmission wheel_prefix="limo${robot_id}/front_left" />
 		<xacro:limo_wheel_transmission wheel_prefix="limo${robot_id}/rear_left" />
 		<xacro:limo_wheel_transmission wheel_prefix="limo${robot_id}/rear_right" />
 
+		<!-- Wheel friction properties-->
 		<gazebo reference="limo${robot_id}/front_left_wheel_link">
 			<mu1>1.</mu1>
 			<mu2>1.</mu2>
@@ -146,8 +114,8 @@
 			<maxContacts>1</maxContacts>
 		</gazebo>
 
+		<!-- Wheel controller-->
 		<gazebo>
-
 			<disabled_plugin name="diff_drive_controller" filename="libgazebo_ros_diff_drive.so">
 				<!-- Put all ROS topics inside this namespace -->
 				<ros>
@@ -226,7 +194,26 @@
 
 		</gazebo>
 
+
+		<!-- Sensors -->
 		<xacro:if value="$(arg sensors)">
+
+			<!-- Sensors links-->
+			<xacro:limo_laser parent_prefix="limo${robot_id}/base_link"
+				frame_prefix="limo${robot_id}/laser">
+				<origin xyz="0.103 0 -0.034" rpy="0 0 0" />
+			</xacro:limo_laser>
+
+			<xacro:limo_depth_camera parent_prefix="limo${robot_id}/base_link"
+				frame_prefix="limo${robot_id}/depth_camera">
+				<origin xyz="0.084 0 0.03" rpy="0 0 0" />
+			</xacro:limo_depth_camera>
+
+			<xacro:limo_imu parent_prefix="limo${robot_id}/base_link" frame_prefix="limo${robot_id}/imu">
+				<origin xyz="0.0 0 -0.1" rpy="0 0 0" />
+			</xacro:limo_imu>
+
+			<!-- Sensors plugins -->
 			<xacro:include filename="$(find limo_description)/urdf/limo_sensors.gazebo" />
 			<xacro:limo_sensors robot_id="$(arg robot_id)" />
 		</xacro:if>
