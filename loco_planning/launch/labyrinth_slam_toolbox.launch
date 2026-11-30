@@ -18,7 +18,6 @@
   <arg name="robot_id" value="0" />
 
   <!-- Set parameters -->
-  <param name="use_sim_time" value="true" />
   <env name="GAZEBO_MODEL_PATH" value="$(find map_pkg)/models" />
   <env name="GAZEBO_RESOURCE_PATH" value="$(find map_pkg)/worlds" />
 
