@@ -51,8 +51,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-noetic-imu-sensor-controller \
     ros-noetic-diff-drive-controller \
     ros-noetic-eigenpy \       
-    rospack-tools \       
+    rospack-tools \
  && rm -rf /var/lib/apt/lists/*
+
+# Silence gzclient "[InsertModelWidget.cc] Missing model.config" errors: some turtlebot3_gazebo
+# model folders are containers (sub-models / meshes) without a model.config
+RUN for d in /opt/ros/noetic/share/turtlebot3_gazebo/models/*/; do \
+      [ -f "$d/model.config" ] || printf '<?xml version="1.0"?>\n<model>\n  <name>%s</name>\n  <version>1.0</version>\n  <sdf version="1.6">model.sdf</sdf>\n</model>\n' "$(basename "$d")" > "$d/model.config"; \
+    done
 
 # Python extras
 RUN pip3 install --no-cache-dir \  
