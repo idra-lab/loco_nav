@@ -7,7 +7,7 @@ TebLocalPlannerROS:
   max_samples: 500
   global_plan_overwrite_orientation: True
   allow_init_with_backwards_motion: False
-  max_global_plan_lookahead_dist: 3.0
+  max_global_plan_lookahead_dist: 1.5   # was 3.0: shorter horizon = fewer poses to optimize (local costmap is only 4x4 m anyway)
   feasibility_check_no_poses: 3
 
   # Robot kinematics (very important!)
@@ -26,6 +26,19 @@ TebLocalPlannerROS:
   # Non-holonomic (diff drive) constraints
   holonomic_robot: False
   min_obstacle_dist: 0.25    # safety distance to obstacles
+
+  # Obstacles / computational load (important in the labyrinth: without these the
+  # control loop cannot keep 10 Hz -> delayed cmd_vel -> oscillations around the path)
+  costmap_obstacles_behind_robot_dist: 0.5   # default 1.5: ignore walls far behind the robot
+  # group costmap cells into line obstacles instead of one point obstacle per occupied cell
+  costmap_converter_plugin: "costmap_converter::CostmapToLinesDBSRANSAC"
+  costmap_converter_spin_thread: True
+  costmap_converter_rate: 5
+
+  # Homotopy class planning: optimizes several alternative trajectories in parallel.
+  # In a labyrinth every wall creates new classes -> very expensive, disable it
+  enable_homotopy_class_planning: False
+  enable_multithreading: False
 
   # Goal and path alignment
   xy_goal_tolerance: 0.10
