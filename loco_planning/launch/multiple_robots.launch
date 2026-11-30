@@ -54,6 +54,8 @@
     <arg name="spawn_y" value="$(arg y_pos)" />
     <arg name="spawn_z" value="1." />
     <arg name="spawn_Y" value="$(arg yaw_pos)" />
+    <arg name="start_controller" value="$(arg start_controller)" />
+    <arg name="debug" value="$(arg debug)" />
   </include>
 
   <!-- spawn limo1 in namespace limo1 (gazebo is already running) -->
@@ -67,51 +69,11 @@
     <arg name="spawn_y" value="$(arg y_pos1)" />
     <arg name="spawn_z" value="1." />
     <arg name="spawn_Y" value="$(arg yaw_pos1)" />
+    <arg name="start_controller" value="$(arg start_controller)" />
+    <arg name="debug" value="$(arg debug)" />
   </include>
-
-  <group ns="limo0">
-    <arg name="robot_id" value="0" />
-    <group if="$(arg start_controller)">
-        <node pkg="loco_planning" type="controller.py" name="controller" output="screen"  args="--robot_id  $(arg robot_id)  --debug $(arg debug)"/>
-    </group>
-  </group>
-
-  <group ns="limo1">
-    <arg name="robot_id" value="1" />
-    <group if="$(arg start_controller)">
-         <node pkg="loco_planning" type="controller.py" name="controller" output="screen"  args="--robot_id  $(arg robot_id)  --debug $(arg debug)"/>
-    </group>
-  </group>
 
   <!-- RViz (optional) -->
   <node pkg="rviz" type="rviz" name="rviz" if="$(arg use_rviz)" args="-d $(find loco_planning)/rviz/conf_multiple.rviz" />
-
-  <!--turtlebot-->
-
-  <!-- AMCL Localization -->
-  <!--node
-  pkg="amcl" type="amcl" name="amcl" output="screen"/-->
-
-  <!-- this publishes in ground_truth topic the TF  from odom to base_link -->
-  <!--node
-  pkg="map_pkg" type="ground_truth_odom.py" name="ground_truth_odom" output="screen">
-    <param name="robot_name" value="$(arg shelfino_name)" />
- </node-->
-
-  <!--this
-  emulates perfect no drift condition matching odom (that usually drifts) with map -->
-  <!--node
-  pkg="tf" type="static_transform_publisher" name="map_to_odom_static_broadcaster"
-      args="0 0 0 0 0 0 map odom 100" /-->
-
-  <!-- Move Base -->
-  <!--   <include file="$(find turtlebot3_navigation)/launch/move_base.launch" /> -->
-  <!--     <group ns="move_base"> -->
-  <!--        --><!-- Lower update and publish
-  rates to reduce CPU load -->
-  <!--      <rosparam param="local_costmap/update_frequency">5.0</rosparam> -->
-  <!--     <rosparam param="global_costmap/update_frequency">1.0</rosparam> -->
-  <!--     </group> -->
-
 
 </launch>
