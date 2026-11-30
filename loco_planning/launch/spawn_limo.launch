@@ -18,11 +18,7 @@
     <arg name="use_sim_time" default="true"/>
     <arg name="use_gui" default="true"/>
 
-
-
-
-
-	<!--Start 	gazebo-->
+    <!--Start 	gazebo-->
 	<include file="$(find gazebo_ros)/launch/empty_world.launch">
 		<arg name="world_name" value="$(find map_pkg)/worlds/$(arg world_name)" />
 		<arg name="paused" value="false" />
@@ -45,12 +41,10 @@
 	<!-- Spawn limo in simulation: plugins get robotNamespace from this node's namespace -->
 	<node name="spawn_model" pkg="gazebo_ros" type="spawn_model"   args="-urdf -param robot_description -model limo$(arg robot_id)  -x $(arg spawn_x) -y $(arg spawn_y) -z $(arg spawn_z)  -Y $(arg spawn_Y)" />
 
-
-
-
     <!-- Publish link TFs -->
-    <node pkg="robot_state_publisher" type="robot_state_publisher" name="robot_state_publisher">
+    <node pkg="robot_state_publisher" type="robot_state_publisher" name="robot_state_publisher" output="screen">
         <param name="rate" value="100"/>
+        <param name="publish_frequency" value="100"/>
     </node>
 
     <!-- this emulates perfect no drift condition matching odom (that usually drifts) with map -->
@@ -64,7 +58,7 @@
 
     
     <!-- RViz -->
-    <--node pkg="rviz" type="rviz" name="rviz" args="-d $(find loco_planning)/rviz/conf_tf.rviz"/-->
+    <!--node pkg="rviz" type="rviz" name="rviz" args="-d $(find loco_planning)/rviz/conf_tf.rviz"/-->
 
     <!-- keyboard -->
     <!--node pkg="teleop_twist_keyboard" type="teleop_twist_keyboard.py" name="teleop_keyboard" output="screen"/-->

@@ -36,8 +36,6 @@
     </include>
 
 	<group ns="limo$(arg robot_id)">
-
-
  		<!--AMCL: publish map -> odom TF -->
 		<node pkg="amcl" type="amcl" name="amcl">
 			<!-- Fix: remap static_map request to global -->
