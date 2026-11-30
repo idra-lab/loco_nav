@@ -1,61 +1,44 @@
 <?xml version="1.0"?>
 <launch>
 
-	<!-- Parameters -->
-	<arg name="use_gui" default="true" />
-	<arg name="use_rviz" default="true" />
-	<arg name="world_name" default="labyrinth.world" />
-
-	<!--if	true it starts lidar-->
-	<arg name="sensors" default="true" />
-	<arg name="spawn_x" default="0.0" />
-	<arg name="spawn_y" default="0." />
-	<arg name="spawn_z" default="0.2" />
-	<arg name="spawn_Y" default="0.0" />
-
 	
 	<arg name="start_controller" default="true" />
-
+<arg name="world_name" default="labyrinth.world" />
 	<arg name="discretization_resolution" default="0.05" />
 
 	<arg name="robot_id" value="0" />
 
-	<!-- Set parameters -->
-	<param name="use_sim_time" value="true" />
+    <arg name="spawn_x" default="0.0" />
+	<arg name="spawn_y" default="0." />
+	<arg name="spawn_z" default="0.2" />
+	<arg name="spawn_Y" default="0.0" />
+    <arg name="use_rviz" default="true"/>
+
+	<!-- set env variables-->
 	<env name="GAZEBO_MODEL_PATH" value="$(find map_pkg)/models" />
 	<env name="GAZEBO_RESOURCE_PATH" value="$(find map_pkg)/worlds" />
 
-	<!--Start 	gazebo-->
-	<include file="$(find gazebo_ros)/launch/empty_world.launch">
-		<arg name="world_name" value="$(find map_pkg)/worlds/$(arg world_name)" />
-		<arg name="paused" value="false" />
-		<arg name="use_sim_time" value="true" />
-		<arg name="gui" value="$(arg use_gui)" />
-		<arg name="headless" value="false" />
-		<arg name="debug" value="false" />
-		<arg name="verbose" value="true" />
-	</include>
+
 
 	<!--MAP	SERVER: load recorded map for amcl-->
 	<node name="map_server" pkg="map_server" type="map_server" args="$(find map_pkg)/maps/labyrinth.yaml" />
 
+    <!-- start gazebo (global ns) and spawn limo0 (in namespace limo0) -->
+    <include file="$(find loco_planning)/launch/spawn_limo.launch">
+        <arg name="robot_id" value="$(arg robot_id)" />
+        <arg name="world_name" value="$(arg world_name)" />
+        <arg name="groundtruth_odometry" value="false" />
+        <arg name="sensors" value="true" />
+        <arg name="spawn_x" value="$(arg spawn_x)" />
+        <arg name="spawn_y" value="$(arg spawn_y)" />
+        <arg name="spawn_z" value="$(arg spawn_z)" />
+        <arg name="spawn_Y" value="$(arg spawn_Y)" />
+    </include>
+
 	<group ns="limo$(arg robot_id)">
 
-		<!-- Description with per-robot namespace -->
-		<include file="$(find limo_description)/launch/upload.launch">
-			<arg name="robot_id" default="$(arg robot_id)" />
-			<arg name="sensors" default="$(arg sensors)" />
-		</include>
 
-	    <!-- Spawn limo0 in simulation -->
-	    <node name="spawn_model" pkg="gazebo_ros" type="spawn_model"   args="-urdf -param robot_description -model limo$(arg robot_id) -param robot_description -model limo0 -x $(arg spawn_x) -y $(arg spawn_y) -z $(arg spawn_z)  -Y $(arg spawn_Y)" />
-
-		<!-- TF & joints -->
-		<node pkg="robot_state_publisher" type="robot_state_publisher" name="robot_state_publisher">
-			<param name="rate" value="100" />
-		</node>
-
-		<!--AMCL: publish map -> odom TF -->
+ 		<!--AMCL: publish map -> odom TF -->
 		<node pkg="amcl" type="amcl" name="amcl">
 			<!-- Fix: remap static_map request to global -->
 			<remap from="static_map" to="/static_map" />
@@ -75,15 +58,15 @@
 	</group>
 
 
-<!-- PUBLISH OBSTACLES RETRIEVED FROM IMAGE CONTOURS -->
-<node pkg="map_pkg"
-      type="convert_labyrinth_map.py"
-      name="map_extract_contours_into_obstacles"
-      output="screen">
+    <!-- PUBLISH OBSTACLES RETRIEVED FROM IMAGE CONTOURS -->
+    <node pkg="map_pkg"
+          type="convert_labyrinth_map.py"
+          name="map_extract_contours_into_obstacles"
+          output="screen">
 
-     <param name="discretization_resolution" value="$(arg discretization_resolution)" />
+         <param name="discretization_resolution" value="$(arg discretization_resolution)" />
 
-</node>
+    </node>
 
 	<!-- RViz (optional) -->
 	<node pkg="rviz" type="rviz" name="rviz" if="$(arg use_rviz)"
