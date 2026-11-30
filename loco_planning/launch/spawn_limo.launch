@@ -17,16 +17,18 @@
     <!-- Parameters -->
     <arg name="use_sim_time" default="true"/>
     <arg name="use_gui" default="true"/>
+    <!-- set to false when gazebo is already started (e.g. when spawning the 2nd, 3rd... robot) -->
+    <arg name="start_gazebo" default="true"/>
 
     <!--Start 	gazebo-->
-	<include file="$(find gazebo_ros)/launch/empty_world.launch">
+	<include file="$(find gazebo_ros)/launch/empty_world.launch" if="$(arg start_gazebo)">
 		<arg name="world_name" value="$(find map_pkg)/worlds/$(arg world_name)" />
 		<arg name="paused" value="false" />
 		<arg name="use_sim_time" value="true" />
 		<arg name="gui" value="$(arg use_gui)" />
 		<arg name="headless" value="false" />
 		<arg name="debug" value="false" />
-		<arg name="verbose" value="true" />
+		<arg name="verbose" value="false" />
 	</include>
 
     <!-- robot-specific nodes live in namespace limo<robot_id> (gazebo must stay global!) -->
@@ -49,7 +51,7 @@
 
     <!-- this emulates perfect no drift condition matching odom (that usually drifts) with map -->
     <group if="$(arg groundtruth_odometry)">
-          <node pkg="tf2_ros" type="static_transform_publisher" name="map_to_limo1_odom"
+          <node pkg="tf2_ros" type="static_transform_publisher" name="map_to_limo$(arg robot_id)_odom"
           args="0 0 0 0 0 0 map  limo$(arg robot_id)/odom"/>
     </group>
 
