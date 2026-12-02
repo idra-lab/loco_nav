@@ -51,34 +51,36 @@ def solve_tsp_pulp(V, E, cities, start):
     import math
     import pulp as pl
 
-    key_nodes = list(cities)
-    N = len(key_nodes)
+    cities = list(cities)
+    N = len(cities)
 
     # ---- Compute shortest path distances ----
     sp_dist = {}
-    for n in key_nodes:
+    for n in cities:
         dist_from_n, _ = dijkstra(n, V, E)
         sp_dist[n] = dist_from_n
 
     dist = {}
-    for i in key_nodes:
-        for j in key_nodes:
+    for i in cities:
+        for j in cities:
             if i == j:
                 continue
             d = sp_dist[i][j]
-            if not math.isinf(d):
+            if not math.isinf(d): #If Dijkstra returns inf because two cities lie in disconnected components of the roadmap, that arc is never added.
                 dist[(i, j)] = d
 
 
     # ---- MILP model ----
     model = pl.LpProblem("TSP_MTZ", pl.LpMinimize)
 
-    # Binary edge variables
+    # Binary edge variables, Python dictionary x[(i, j)] = 1   # the tour goes directly from city i to city j
+    # x[(i, j)] = 0   # it doesn't, the size is n*(n-1) because each of the n cities has an arc to each of the other n-1, these are double of arcs needed (easily extendable to asymmetric weights)
+    # in the solution there will be only n for which is 1
     x = pl.LpVariable.dicts("x", dist.keys(), 0, 1, cat="Binary")
 
     # MTZ u_i order variables,   u_start fixed to 1; others in [2, N]
     u = {}
-    for n in key_nodes:
+    for n in cities:
         if n == start:
             u[n] = pl.LpVariable(f"u_{n}", lowBound=1, upBound=1, cat="Continuous")
         else:
@@ -94,9 +96,9 @@ def solve_tsp_pulp(V, E, cities, start):
 
     # ---- Constraints ----
     # (1) Each node has exactly one outgoing arc
-    for i in key_nodes:
+    for i in cities:
         outgoing = []
-        for j in key_nodes:
+        for j in cities:
             if i == j:
                 continue
             if (i, j) in x:
@@ -104,19 +106,20 @@ def solve_tsp_pulp(V, E, cities, start):
         model += pl.lpSum(outgoing) == 1, f"out_degree_{i}"
 
     # (2) Each node has exactly one incoming arc
-    for j in key_nodes:
+    for j in cities:
         incoming = []
-        for i in key_nodes:
+        for i in cities:
             if i == j:
                 continue
             if (i, j) in x:
-                incoming.append(x[(i, j)])
+                incoming.append(x[(i, j)]) #all edges with i as stsrting
         model += pl.lpSum(incoming) == 1, f"in_degree_{j}"
+
 
     # (3) MTZ subtour elimination: apply only for nodes 2..N (skip start, skip i==j, skip arcs touching start)
     # u[i] - u[j] + N*x[i,j] <= N-1  for all i!=j, i!=start, j!=start with (i,j) in key_nodes
-    for i in key_nodes:
-        for j in key_nodes:
+    for i in cities:
+        for j in cities:
             if i == start or j == start or i == j:
                 continue
             if (i, j) in x:
@@ -140,20 +143,19 @@ def solve_tsp_pulp(V, E, cities, start):
 
     # ---- Reconstruct ordered tour ----
     succ = {}
+    #find the successor for each node in the tour
     for (i, j) in arcs_chosen:
         succ[i] = j
 
+    #starting from the start append the successors
     tour = [start]
     current = start
-    visited = {start}
     while True:
         current = succ[current]
         tour.append(current)
+        #Stops if the loop has closed:
         if current == start:
             break
-        if current in visited:
-            break
-        visited.add(current)
 
     # ---- Expand full PRM path ----
     full_path = []
@@ -181,12 +183,14 @@ def visualization_tsp(V, cities, start, best, full_path):
     - Expanded PRM path (full_path) in thin red
     """
     # Extract tour from best result
+    #tour: A list of cities in the order they are visited. In TSP tours, the starting city usually appears again at the end to close the loop (e.g., [A, B, C, A]).
     tour = best.get("best_tour", [])
-    order_map = {city: idx for idx, city in enumerate(tour[:-1])}  # exclude duplicate last=start
+    # Creates a lookup table mapping each city to when it is first visited (e.g., {A: 0, B: 1, C: 2}).
+    order_map = {city: idx for idx, city in enumerate(tour[:-1])}  # tour[:-1]: Slices off the last element so the starting city isn't duplicated in the mapping.
 
     # Draw tour connections (as polylines) between cities (in straight lines)
     if tour:
-        for a, b in zip(tour[:-1], tour[1:]):
+        for a, b in zip(tour[:-1], tour[1:]): #Pairs up consecutive stops along the path: (tour[0], tour[1]), (tour[1], tour[2])
             plt.plot([a[0], b[0]], [a[1], b[1]], color="red", linewidth=3, alpha=0.3)
 
     # Draw the expanded optimal PRM path on tour

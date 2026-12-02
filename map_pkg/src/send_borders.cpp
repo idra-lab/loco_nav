@@ -1,122 +1,49 @@
-// -*- coding: utf-8 -*-
-#include <ros/ros.h>
-
-#include "geometry_msgs/Point32.h"
-#include "geometry_msgs/Polygon.h"
-#include "geometry_msgs/PolygonStamped.h"
-#include "geometry_msgs/Pose.h"
-#include "std_msgs/Header.h"
-
+// Publishes the borders of the map on /map_borders (geometry_msgs/Polygon) at 5 Hz
 #include <chrono>
-#include <fstream>
-#include <functional>
-#include <iostream>
 #include <memory>
 #include <string>
-#include <unistd.h>
 
+#include "geometry_msgs/msg/polygon.hpp"
 #include "map_pkg/utilities.hpp"
+#include "rclcpp/rclcpp.hpp"
 
-/**
- * @brief This node publishes the borders of the map.
- * It mirrors the ROS2 node’s parameters and topics using ROS1.
- */
-class BordersPublisher
+using namespace std::chrono_literals;
+
+class BordersPublisher : public rclcpp::Node
 {
-private:
-  ros::NodeHandle nh_;  // private (~) namespace
-  ros::Publisher pub_map_borders_;      // /map_borders (Polygon)
-  ros::Publisher pub_borders_stamped_;  // /borders (PolygonStamped)
-
-  struct Data {
-    std::string map_name;
-    double dx;
-    double dy;
-  } data;
-
 public:
-  explicit BordersPublisher() : nh_("~")
+  BordersPublisher() : Node("send_borders")
   {
-    ROS_INFO("Node created.");
-    // Use latched publishers to emulate ROS2 QoS KeepLast(1) durability for static data
-    pub_map_borders_     = nh_.advertise<geometry_msgs::Polygon>("/map_borders", 1, /*latch=*/false);
-    //pub_borders_stamped_ = nh_.advertise<geometry_msgs::PolygonStamped>("/borders", 1, /*latch=*/true);
-  }
+    map_name_ = declare_parameter<std::string>("map", "hexagon");
+    dx_ = declare_parameter<double>("dx", 5.0);
+    dy_ = declare_parameter<double>("dy", 5.0);
 
-  bool configure()
-  {
-    ROS_INFO("Configuring node.");
-     // Wait until the parameter exists
-     while (!nh_.hasParam("/_/ros__parameters/map")) {
-        ros::Duration(0.1).sleep();  // 100 ms
-     }
-
-    nh_.param<std::string>("/_/ros__parameters/map", data.map_name, std::string("hexagon"));
-    nh_.param("/_/ros__parameters/dx", data.dx, 5.0);
-    nh_.param("/_/ros__parameters/dy", data.dy, 5.0);
-
-    if (data.map_name != "hexagon" && data.map_name != "rectangle") {
-      ROS_ERROR("Map name %s not recognized", data.map_name.c_str());
-      return false;
+    if (map_name_ != "hexagon" && map_name_ != "rectangle") {
+      throw std::runtime_error("Map name " + map_name_ + " not recognized");
     }
+    RCLCPP_INFO(get_logger(), "Map name: %s dx: %f dy: %f", map_name_.c_str(), dx_, dy_);
 
-    ROS_INFO("Map name: %s", data.map_name.c_str());
-    ROS_INFO("dx: %f", data.dx);
-    ROS_INFO("dy: %f", data.dy);
-
-    ROS_INFO("Node configured.");
-    return true;
+    pub_ = create_publisher<geometry_msgs::msg::Polygon>("/map_borders", latched_qos());
+    timer_ = create_wall_timer(200ms, [this]() { publish(); });
   }
 
-  bool activate()
+private:
+  void publish()
   {
-    //ROS_INFO("Activating node.");
-
-    std_msgs::Header hh;
-    hh.stamp = ros::Time::now();
-    hh.frame_id = "map";
-
-    geometry_msgs::Polygon pol;
-
-    if (data.map_name == "hexagon") {
-      pol = create_hexagon(data.dx);
-    } else if (data.map_name == "rectangle") {
-      pol = create_rectangle(data.dx, data.dy);
-    } else {
-      ROS_ERROR("Map name %s not recognized", data.map_name.c_str());
-      return false;
-    }
-
-    geometry_msgs::PolygonStamped pol_stamped;
-    pol_stamped.header = hh;
-    pol_stamped.polygon = pol;
-
-    // Publish borders
-    pub_map_borders_.publish(pol);
-    //pub_borders_stamped_.publish(pol_stamped);
-
-    //ROS_INFO("Node active.");
-    return true;
+    geometry_msgs::msg::Polygon pol = (map_name_ == "hexagon") ? create_hexagon(dx_) : create_rectangle(dx_, dy_);
+    pub_->publish(pol);
   }
+
+  std::string map_name_;
+  double dx_, dy_;
+  rclcpp::Publisher<geometry_msgs::msg::Polygon>::SharedPtr pub_;
+  rclcpp::TimerBase::SharedPtr timer_;
 };
-
 
 int main(int argc, char* argv[])
 {
-  ros::init(argc, argv, "send_borders");
-  BordersPublisher node;
-
-  if (!node.configure()) {
-    ROS_FATAL("Configuration failed.");
-    return 1;
-  }
-  ros::Rate rate(5);
-  while (ros::ok()){
-      if (!node.activate()) { ROS_FATAL("Map Border publish failed.");
-        return 1;
-      }
-    rate.sleep();
-  }
-  ros::spin();
+  rclcpp::init(argc, argv);
+  rclcpp::spin(std::make_shared<BordersPublisher>());
+  rclcpp::shutdown();
   return 0;
 }

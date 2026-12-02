@@ -1,24 +1,25 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
 import os, math
 from pathlib import Path
 import yaml
-import subprocess
-import rospy
+import rclpy
+from rclpy.node import Node
 
 from geo_utility import *
+from gazebo_spawn import read_params_file, write_tmp_sdf, spawn_entity
 
 
 def get_borders_points(yaml_file):
     try:
-        if "hex" in yaml_file['/_']['ros__parameters']['map']:
-            return gen_hex_points(float(yaml_file['/_']['ros__parameters']['dx']))
-        elif "rect" in yaml_file['/_']['ros__parameters']['map']:
-            return gen_rect_points(float(yaml_file['/_']['ros__parameters']['dx']),
-                                   float(yaml_file['/_']['ros__parameters']['dy']))
+        if "hex" in yaml_file['/**']['ros__parameters']['map']:
+            return gen_hex_points(float(yaml_file['/**']['ros__parameters']['dx']))
+        elif "rect" in yaml_file['/**']['ros__parameters']['map']:
+            return gen_rect_points(float(yaml_file['/**']['ros__parameters']['dx']),
+                                   float(yaml_file['/**']['ros__parameters']['dy']))
         else:
-            raise Exception("[{}] Map type `{}` not supported".format(__file__, yaml_file['/_']['ros__parameters']['map']))
+            raise Exception("[{}] Map type `{}` not supported".format(__file__, yaml_file['/**']['ros__parameters']['map']))
 
     except Exception as e:
         print("The yaml file does not contain the map type")
@@ -26,26 +27,12 @@ def get_borders_points(yaml_file):
 
 
 
-def spawn_borders():
-    # In ROS1, use parameters instead of context.launch_configurations
-    while not rospy.has_param('/generate_config_file/gen_map_params_file'):
-        rospy.sleep(0.1)
-    gen_map_params_file = rospy.get_param('/generate_config_file/gen_map_params_file')
+def spawn_borders(gen_map_params_file, gazebo_models_path, logger=None):
+    params = read_params_file(gen_map_params_file)
 
-    while not rospy.has_param('/spawn_borders/gazebo_models_path'):
-        rospy.sleep(0.1)
-    gazebo_models_path = rospy.get_param('/spawn_borders/gazebo_models_path')
-
-    while not os.path.exists(gen_map_params_file):
-        rospy.sleep(0.1)
-
-    with open(gen_map_params_file, 'r') as file:
-        params = yaml.load(file, Loader=yaml.FullLoader)
-
-
-    map_type = params["/_"]['ros__parameters']['map']
-    map_dx = params["/_"]['ros__parameters']['dx']
-    map_dy = params["/_"]['ros__parameters']['dy']
+    map_type = params["/**"]['ros__parameters']['map']
+    map_dx = params["/**"]['ros__parameters']['dx']
+    map_dy = params["/**"]['ros__parameters']['dy']
 
     print("map_type, map_dx, map_dy", map_type, map_dx, map_dy)
 
@@ -91,28 +78,19 @@ def spawn_borders():
     else:
         raise Exception("[{}] Map type `{}` not supported".format(__file__, map_type))
 
-    with open('tmp.sdf', 'w') as file:
-        file.write(borders_model)
-        path = Path(file.name).resolve()
+    path = write_tmp_sdf(borders_model, 'borders')
+    spawn_entity(path, 'borders1', 0.0, 0.0, 0.0, 0.0, logger)
 
-    # ROS1 equivalent of ROS2 spawn_entity.py:
-    # rosrun gazebo_ros spawn_model -file tmp.sdf -sdf -model borders1 -x 0 -y 0 -z 0
-    cmd = [
-        'rosrun', 'gazebo_ros', 'spawn_model',
-        '-file', str(path),
-        '-sdf',
-        '-model', 'borders1',
-        '-x', '0.0',
-        '-y', '0.0',
-        '-z', '0.0'
-    ]
 
-    try:
-        subprocess.check_call(cmd)
-    except subprocess.CalledProcessError as e:
-        rospy.logerr("Failed to spawn borders: {}".format(e))
+def main():
+    rclpy.init()
+    node = Node('spawn_borders')
+    gen_map_params_file = node.declare_parameter('gen_map_params_file', '').value
+    gazebo_models_path = node.declare_parameter('gazebo_models_path', '').value
+    spawn_borders(gen_map_params_file, gazebo_models_path, node.get_logger())
+    node.destroy_node()
+    rclpy.shutdown()
 
 
 if __name__ == "__main__":
-    rospy.init_node('spawn_borders_ros1')
-    spawn_borders()
+    main()

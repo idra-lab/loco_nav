@@ -1,72 +1,39 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.8)
 project(loco_planning)
 
-find_package(catkin REQUIRED std_msgs message_generation COMPONENTS)
+find_package(ament_cmake REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+find_package(std_msgs REQUIRED)
 
-
-
-add_message_files(
-  DIRECTORY
-  msg
-  FILES
-  Reference.msg
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/Reference.msg"
+  DEPENDENCIES std_msgs
 )
 
-generate_messages(DEPENDENCIES std_msgs)
-
-
-catkin_package(
-  CATKIN_DEPENDS rospy message_generation std_msgs
+# executables (ros2 run loco_planning <script>.py)
+install(PROGRAMS
+  scripts/controller.py
+  scripts/spawn_controllers.py
+  scripts/planner_base.py
+  scripts/planner_rrt.py
+  scripts/planner_voronoi.py
+  DESTINATION lib/${PROJECT_NAME}
 )
 
-catkin_install_python(
-  PROGRAMS
-    scripts/params.py  
-    # Controllers  
-    scripts/controller.py
-    scripts/spawn_controllers.py
-    scripts/controllers/lyapunov.py
-    # Planners - Base
-    scripts/planner_base.py
-    # Planners - Voronoi
-    scripts/planner_voronoi.py
-  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+# python modules imported by the scripts (same folder as the executables, like in the source tree)
+install(FILES
+  scripts/params.py
+  scripts/unicycle.py
+  DESTINATION lib/${PROJECT_NAME}
 )
-  
+install(DIRECTORY scripts/utils scripts/geometry scripts/controllers scripts/planners
+  DESTINATION lib/${PROJECT_NAME}
+  PATTERN "__pycache__" EXCLUDE
+)
 
+install(DIRECTORY launch rviz config
+  DESTINATION share/${PROJECT_NAME}
+)
 
-install(DIRECTORY msg/
-  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/msg
-  PATTERN ".svn" EXCLUDE)
-
-
-install(DIRECTORY scripts/utils
-  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-  PATTERN ".svn" EXCLUDE)
-
-install(DIRECTORY scripts/geometry
-  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-  PATTERN ".svn" EXCLUDE)
-
-install(DIRECTORY scripts/controllers
-  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-  PATTERN ".svn" EXCLUDE)
-
-install(DIRECTORY scripts/planners
-  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-  PATTERN ".svn" EXCLUDE)
-  
-install(DIRECTORY launch/
-  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/launch
-  PATTERN ".svn" EXCLUDE)
-
-
-install(DIRECTORY rviz/
-  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/rviz
-  PATTERN ".svn" EXCLUDE)
-
- install(DIRECTORY config
-  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
-  PATTERN ".svn" EXCLUDE)
-      
-
+ament_export_dependencies(rosidl_default_runtime)
+ament_package()

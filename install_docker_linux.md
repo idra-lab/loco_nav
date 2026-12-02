@@ -11,11 +11,12 @@ sudo chmod +x install_docker.sh
 
 - If everything went smoothly, you should read: **To start docker, reboot the system!** You can now restart the PC so that all changes are applied.
 - If you look into your **host** Ubuntu home directory, you will see that the `trento_lab_home` directory has been created with `/ros_ws/src` subfolders.
-- Now you can clone the `loco_nav` code inside the `trento_lab_home/ros_ws/src` folder:
+- Now you can clone the `loco_nav` code (ROS2 branch) inside the `trento_lab_home/ros2_ws/src` folder:
 
 ```bash
-cd ~/trento_lab_home/ros_ws/src
-git clone https://github.com/idra-lab/loco_nav.git
+mkdir -p ~/trento_lab_home/ros2_ws/src
+cd ~/trento_lab_home/ros2_ws/src
+git clone -b ros2 https://github.com/idra-lab/loco_nav.git
 ```
 
 - Now you have two options:
@@ -23,14 +24,14 @@ git clone https://github.com/idra-lab/loco_nav.git
     1. Download the Docker image from here (not working for Mac):
 
     ```bash
-    docker pull mfocchi/trento_lab_framework:loco_nav
+    docker pull mfocchi/trento_lab_framework:loco_nav_humble
     ```
 
     2. Compile the Docker image yourself:
 
     ```bash
-    cd ~/trento_lab_home/ros_ws/src/loco_nav/docker/loco_nav
-    docker build -t mfocchi/trento_lab_framework:loco_nav -f Dockerfile .
+    cd ~/trento_lab_home/ros2_ws/src/loco_nav/docker/loco_nav
+    docker build -t mfocchi/trento_lab_framework:loco_nav_humble -f Dockerfile .
     ```
 
 - Next, you need to configure the bash environment of your Ubuntu machine. Open the `.bashrc` file from your home folder:
@@ -56,7 +57,7 @@ docker run --name docker_container --gpus all \
 --volume="/tmp/.X11-unix:/tmp/.X11-unix:rw" \
 --privileged --shm-size 2g --rm \
 --volume $HOME/trento_lab_home:/root \
-mfocchi/trento_lab_framework:loco_nav'
+mfocchi/trento_lab_framework:loco_nav_humble'
 
 alias dock-other='docker exec -it docker_container /bin/bash'
 ```
@@ -76,17 +77,17 @@ lab_planning
 - The script will mount the folder `~/trento_lab_home` on your **host** computer. Inside the Docker images, this folder is mapped to `$HOME`. This means that any files you place in your Docker `$HOME` folder will survive stopping/starting a new Docker container. All other files and installed programs will disappear on the next run.
 - The alias `lab_planning` needs to be called only **ONCE** to open the image. To link other terminals to the same image, you should run `dock-other`. This command will *attach* to the image opened previously. You can call `dock-other` as many times as you need to open multiple terminals.
 
-- Now you can compile the ROS workspace in the `$HOME` directory **inside** Docker:
+- Now you can compile the ROS2 workspace in the `$HOME` directory **inside** Docker (the ROS1-only real-robot packages are skipped automatically, see `/etc/colcon/defaults.yaml`; the alias `cb` does the same):
 
 ```bash
-cd /root/ros_ws/
-catkin_make install
+cd /root/ros2_ws/
+colcon build
 ```
 
 - **Only once**, after the first compilation, run:
 
 ```bash
-source /root/ros_ws/install/setup.bash
+source /root/ros2_ws/install/setup.bash
 ```
 ## Installing NVIDIA Drivers (Optional)
 

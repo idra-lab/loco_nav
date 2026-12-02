@@ -1,37 +1,46 @@
 #!/usr/bin/env python3
-
+"""
+Creates an occupancy map (PGM + YAML, map_server format) from the published /map_borders and /obstacles
+and publishes it on /map (nav_msgs/OccupancyGrid, transient local, like a map_server would do).
+"""
 import os
-import sys
-import cv2
 import math
-import yaml
-import rospy
-import numpy as np
 
+import cv2
+import numpy as np
+import yaml
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
+from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Polygon, Point32
+from nav_msgs.msg import OccupancyGrid
 from obstacles_msgs.msg import ObstacleArrayMsg
 from termcolor import colored
-import subprocess
-import rospkg
 
-class CreateMap:
+LATCHED_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
+
+
+class CreateMap(Node):
     def __init__(self):
+        super().__init__('create_map_pgm')
         self.padding = 5
         self.resolution = 0.005
         self.borders_done = False
         self.obstacles_done = False
 
-        self.pkg_dir = rospkg.RosPack().get_path('map_pkg')
-        self.maps_dir = os.path.join(self.pkg_dir, 'maps')
+        default_maps_dir = os.path.join(get_package_share_directory('map_pkg'), 'maps')
+        self.maps_dir = self.declare_parameter('maps_dir', default_maps_dir).value
+        os.makedirs(self.maps_dir, exist_ok=True)
+        for fname in ['dynamic_map.png', 'dynamic_map.pgm', 'dynamic_map.yaml']:
+            fpath = os.path.join(self.maps_dir, fname)
+            if os.path.lexists(fpath):
+                os.remove(fpath)
 
-        rospy.loginfo("Create map node started!")
-        rospy.Subscriber("map_borders", Polygon, self.listen_borders, queue_size=1)
-
-        if os.path.exists(os.path.join(self.maps_dir, "dynamic_map.yaml")):
-            os.remove(os.path.join(self.maps_dir, "dynamic_map.yaml"))
-        if os.path.exists(os.path.join(self.maps_dir, "dynamic_map.png")):
-            os.remove(os.path.join(self.maps_dir, "dynamic_map.png"))
-
+        self.map_pub = self.create_publisher(OccupancyGrid, '/map', LATCHED_QOS)
+        self.get_logger().info("Create map node started!")
+        self.borders_sub = self.create_subscription(Polygon, '/map_borders', self.listen_borders, LATCHED_QOS)
+        self.obstacles_sub = None
 
     def __create_map(self, msg):
         self.max_x = math.ceil(max(p.x for p in msg.points))
@@ -40,7 +49,7 @@ class CreateMap:
         self.min_y = math.floor(min(p.y for p in msg.points))
 
         height = int((self.max_x - self.min_x + self.padding) / self.resolution)
-        width  = int((self.max_y - self.min_y + self.padding) / self.resolution)
+        width = int((self.max_y - self.min_y + self.padding) / self.resolution)
 
         self.img = np.zeros((height, width), dtype=np.uint8)
 
@@ -56,55 +65,42 @@ class CreateMap:
     def listen_borders(self, msg):
         if self.borders_done:
             return
-
-        rospy.loginfo("Receiving borders...")
         self.borders_done = True
 
         if len(msg.points) not in [4, 6]:
             raise Exception(f"Invalid number of points ({len(msg.points)}) for the map borders")
 
-        rospy.loginfo(f"Creating map with {len(msg.points)} points...")
+        self.get_logger().info(f"Creating map with {len(msg.points)} points...")
         self.__create_map(msg)
 
-        cv2.imwrite(os.path.join(self.maps_dir, "dynamic_map.png"), self.img)
-        cv2.imwrite(os.path.join(self.maps_dir, "dynamic_map.pgm"), self.img)
-
-        #rospy.loginfo("Initial map borders drawn. Waiting for obstacles...")
-        print(colored("create_map_pgm.py: Initial map borders drawn. Waiting for obstacles","blue"))
-        rospy.Subscriber("/obstacles", ObstacleArrayMsg, self.listen_obstacles, queue_size=1)
+        print(colored("create_map_pgm.py: Initial map borders drawn. Waiting for obstacles", "blue"))
+        self.obstacles_sub = self.create_subscription(ObstacleArrayMsg, '/obstacles', self.listen_obstacles, LATCHED_QOS)
 
     def listen_obstacles(self, msg):
         if self.obstacles_done:
             return
-
-        rospy.loginfo("Receiving obstacles...")
         self.obstacles_done = True
+        self.get_logger().info("Receiving obstacles...")
 
         for obs in msg.obstacles:
             if len(obs.polygon.points) == 1:
                 # Cylinder obstacle
                 radius = obs.radius
                 center = obs.polygon.points[0]
-                print("X: ", center.x)
-                print("Y: ",center.y)
-                pts_tmp = [[
-                    center.x + radius * np.cos(theta),
-                    center.y + radius * np.sin(theta)
-                ] for theta in np.linspace(0, 2 * np.pi, 360)]
-                pts = np.array([self.__comp_point_wrt_map(Point32(x=pt[0], y=pt[1])) for pt in pts_tmp], dtype=np.int32)
+                pts_tmp = [[center.x + radius * np.cos(theta), center.y + radius * np.sin(theta)]
+                           for theta in np.linspace(0, 2 * np.pi, 360)]
+                pts = np.array([self.__comp_point_wrt_map(Point32(x=float(pt[0]), y=float(pt[1]))) for pt in pts_tmp],
+                               dtype=np.int32)
             else:
                 pts = np.array([self.__comp_point_wrt_map(p) for p in obs.polygon.points], dtype=np.int32)
-
             cv2.fillPoly(self.img, [pts], 255)
 
-        self.img = np.rot90(self.img, k=-1)
+        self.img = np.ascontiguousarray(np.rot90(self.img, k=-1))
         cv2.imwrite(os.path.join(self.maps_dir, "dynamic_map.png"), self.img)
         cv2.imwrite(os.path.join(self.maps_dir, "dynamic_map.pgm"), self.img)
 
-        yaml_path = os.path.join(self.maps_dir, "dynamic_map.yaml")
         origin_x = -((self.max_x - self.min_x + self.padding) / 2)
         origin_y = -((self.max_y - self.min_y + self.padding) / 2)
-
         yaml_data = {
             'image': 'dynamic_map.pgm',
             'resolution': self.resolution,
@@ -113,33 +109,40 @@ class CreateMap:
             'occupied_thresh': 0.65,
             'free_thresh': 0.196
         }
-
-        with open(yaml_path, "w") as f:
+        with open(os.path.join(self.maps_dir, "dynamic_map.yaml"), "w") as f:
             yaml.dump(yaml_data, f)
         print(colored(f"create_map_pgm.py:  Map and YAML saved to: {self.maps_dir}", "red"))
-        #rospy.loginfo(f"Map and YAML saved to: {self.maps_dir}")
 
-        #commented to keep it alive for map server
-        #rospy.signal_shutdown("Map creation complete.")
+        # publish the map (replaces the map_server of ROS1)
+        self.publish_map(origin_x, origin_y)
 
-        # start mapserver
-        map_file = os.path.join(rospkg.RosPack().get_path("map_pkg"), "maps", "dynamic_map.yaml")
-        subprocess.Popen(["rosrun", "map_server", "map_server", map_file])
+    def publish_map(self, origin_x, origin_y):
+        grid = OccupancyGrid()
+        grid.header.frame_id = 'map'
+        grid.header.stamp = self.get_clock().now().to_msg()
+        grid.info.resolution = float(self.resolution)
+        grid.info.height, grid.info.width = self.img.shape
+        grid.info.origin.position.x = float(origin_x)
+        grid.info.origin.position.y = float(origin_y)
+        grid.info.origin.orientation.w = 1.0
+        # image row 0 is the top of the map, OccupancyGrid row 0 is the bottom (origin). negate=1: white = occupied
+        occ = np.flipud(self.img).astype(np.float32) / 255.0
+        data = np.where(occ > 0.65, 100, np.where(occ < 0.196, 0, -1)).astype(np.int8)
+        grid.data = data.flatten().tolist()
+        self.map_pub.publish(grid)
+        self.get_logger().info("Published /map")
 
 
 def main():
-    rospy.init_node('create_map_pgm')
+    rclpy.init()
+    node = CreateMap()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    node.destroy_node()
+    rclpy.try_shutdown()
 
-    # Optional: delete old files
-    pkg_dir = rospkg.RosPack().get_path('map_pkg')
-    maps_dir = os.path.join(pkg_dir, 'maps')
-    for fname in ['dynamic_map.png', 'dynamic_map.pgm', 'dynamic_map.yaml']:
-        fpath = os.path.join(maps_dir, fname)
-        if os.path.exists(fpath):
-            os.remove(fpath)
-
-    CreateMap()
-    rospy.spin()
 
 if __name__ == "__main__":
     main()

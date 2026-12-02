@@ -11,13 +11,13 @@ std::vector<Point> create_hexagon_v(double dx){
   return vertexes;
 }
 
-geometry_msgs::Polygon create_hexagon(double dx){
-  geometry_msgs::Polygon pol;
-  std::vector<geometry_msgs::Point32> points_temp;
+geometry_msgs::msg::Polygon create_hexagon(double dx){
+  geometry_msgs::msg::Polygon pol;
+  std::vector<geometry_msgs::msg::Point32> points_temp;
 
   std::vector<Point> vertexes = create_hexagon_v(dx);
   for (auto vertex : vertexes){
-    geometry_msgs::Point32 point;
+    geometry_msgs::msg::Point32 point;
     point.x = std::get<0>(vertex);
     point.y = std::get<1>(vertex);
     point.z = 0;
@@ -54,13 +54,13 @@ std::vector<Point> create_rectangle_v(double dx, double dy, double x, double y, 
   return vertexes;
 }
 
-geometry_msgs::Polygon create_rectangle(double dx, double dy, double x, double y, double yaw){
-  geometry_msgs::Polygon pol;
-  std::vector<geometry_msgs::Point32> points_temp;
+geometry_msgs::msg::Polygon create_rectangle(double dx, double dy, double x, double y, double yaw){
+  geometry_msgs::msg::Polygon pol;
+  std::vector<geometry_msgs::msg::Point32> points_temp;
 
   std::vector<Point> vertexes = create_rectangle_v(dx, dy, x, y, yaw);
   for (auto vertex : vertexes){
-    geometry_msgs::Point32 point;
+    geometry_msgs::msg::Point32 point;
     point.x = std::get<0>(vertex);
     point.y = std::get<1>(vertex);
     point.z = 0;

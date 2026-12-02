@@ -1,7 +1,9 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 import matplotlib
-matplotlib.use('TkAgg')
-import rospy
+import os
+matplotlib.use('TkAgg' if os.environ.get('DISPLAY') else 'Agg')  # Agg when running headless
+import rclpy
+import time
 from planners.rrt import RRT
 from planner_base import PlannerParamsBase, PlannerBase
 
@@ -11,7 +13,7 @@ class PlannerRRT(PlannerBase):
         self.REFERENCE_TYPE = 'DUBINS_MULTIPOINT' #'PIECE_WISE', 'DUBINS' , 'DUBINS_MULTIPOINT'
 
     def plan_path(self):
-        rospy.loginfo("Running RRT...")
+        self.loginfo("Running RRT...")
         xs = [ox for (ox, _, _) in self.obstacle_list]
         ys = [oy for (_, oy, _) in self.obstacle_list]
         self.rand_area = [min(xs), max(xs)]
@@ -38,11 +40,17 @@ if __name__ == "__main__":
     planner = PlannerRRT(robot_radius=0.2, v_max=0.3, curvature_max=1 / 0.35, robot_name="limo0", debug=False)
     # to test RRT /RRTStar planner.ros_init(start_simulation=True, regenerate_map=False)
     planner.ros_init(start_simulation=True, regenerate_map=False)
-    while not rospy.is_shutdown():
-        # be sure you have received all messages
-        if not planner.computed_path and planner.goal_ready and planner.map_ready and planner.map_ready:
-            planner.path = planner.plan_path()
-            planning_done = planner.send_path(planner.path)
-            rospy.spin()  # keeps the process alive if you call it not in interactive mode
-            if planning_done:
-                break
+    try:
+        while rclpy.ok():
+            # be sure you have received all messages
+            if not planner.computed_path and planner.goal_ready and planner.map_ready and planner.obstacles_ready:
+                planner.path = planner.plan_path()
+                planning_done = planner.send_path(planner.path)
+                planner.wait_until_done()  # keeps the process alive if you call it not in interactive mode
+                if planning_done:
+                    break
+            time.sleep(0.1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        planner.shutdown()

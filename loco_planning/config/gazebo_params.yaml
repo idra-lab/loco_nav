@@ -1,0 +1,5 @@
+# Parameters of the gazebo_ros node (gzserver). ROS2 gazebo_ros publishes /clock at 10 Hz by default:
+# sim-time timers/rates (e.g. the 100 Hz controller loop) would then run at ~10-20 Hz. Publish it at 1 kHz like in ROS1.
+gazebo:
+  ros__parameters:
+    publish_rate: 1000.0

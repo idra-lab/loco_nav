@@ -7,16 +7,21 @@ Created on Fri Nov  2 16:52:08 2018
 """
 
 import matplotlib
-matplotlib.use('TkAgg')
-import rospy as ros
+import os
+matplotlib.use('TkAgg' if os.environ.get('DISPLAY') else 'Agg')  # Agg when running headless
+import rclpy
+from rclpy.node import Node
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.signals import SignalHandlerOptions
+from rclpy.parameter import Parameter
+import threading
 import numpy as np
 from utils.velocity_generator import VelocityGenerator
 from utils.trajectory_generator import Trajectory, ModelsList
 from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Twist
 from loco_planning.msg import Reference
-from tf.transformations import euler_from_quaternion
-from utils.math_tools import unwrap_vector, unwrap_angle
+from utils.math_tools import unwrap_vector, unwrap_angle, euler_from_quaternion
 from matplotlib import pyplot as plt
 from termcolor import colored
 from controllers.lyapunov import LyapunovController, LyapunovParams, Robot
@@ -27,9 +32,14 @@ import argparse
 import sys
 from utils.communication_utils import getInitialStateFromOdom
 
-class Controller():
+class Controller(Node):
 
     def __init__(self, robot_name="limo1", debug=False):
+        if not rclpy.ok():
+            # no rclpy SIGINT handler: Ctrl+C raises KeyboardInterrupt in the control loop (to stop the robot and plot)
+            rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+        super().__init__('controller', namespace=robot_name,
+                         parameter_overrides=[Parameter('use_sim_time', Parameter.Type.BOOL, True)])
         self.robot_name = robot_name
         self.DEBUG = debug
 
@@ -46,6 +56,7 @@ class Controller():
         self.old_theta = 0
         self.time = np.zeros(1)
         self.log_counter = 0
+        self.plan_finished = False
         # log vars
         self.basePoseW_log = np.full(
             (6, conf.robot_params[self.robot_name]['buffer_size']), np.nan)
@@ -59,7 +70,7 @@ class Controller():
         self.des_state_log = np.full(
             (3, conf.robot_params[self.robot_name]['buffer_size']), np.nan)
 
-        p0_x, p0_y, yaw0 = getInitialStateFromOdom(self.robot_name)
+        p0_x, p0_y, yaw0 = getInitialStateFromOdom(self, self.robot_name)
         #initialize desrired traj with actual state
         self.des_x = p0_x
         self.des_y = p0_y
@@ -77,28 +88,28 @@ class Controller():
 
     def startPublisherSubscribers(self):
 
-        self.command_pub = ros.Publisher(
-            "/" + self.robot_name + "/cmd_vel", Twist, queue_size=1, tcp_nodelay=True)
-
-        self.sub_odom = ros.Subscriber("/" + self.robot_name + "/odom", Odometry, callback=self.receive_pose,
-                                       queue_size=1, tcp_nodelay=True)
-        self.sub_reference = ros.Subscriber("/" + self.robot_name + "/ref", Reference, callback=self.receive_reference,
-                                       queue_size=1, tcp_nodelay=True)
+        self.command_pub = self.create_publisher(Twist, "/" + self.robot_name + "/cmd_vel", 1)
+        self.sub_odom = self.create_subscription(Odometry, "/" + self.robot_name + "/odom", self.receive_pose, 1)
+        # the planner publishes the reference samples in a burst-free stream at 1/dt: keep a queue to not lose samples
+        self.sub_reference = self.create_subscription(Reference, "/" + self.robot_name + "/ref", self.receive_reference, 10)
 
     def start_controller(self):
-        ros.init_node(f'{self.robot_name}_controller_node', anonymous=False, log_level=ros.FATAL)
-        ros._namespace = f"/{self.robot_name}"
-        ros.on_shutdown(self.on_shutdown)
+        # spin the callbacks (odom, reference) in a background thread, the control loop runs in the main thread
+        self.executor_ = SingleThreadedExecutor()
+        self.executor_.add_node(self)
+        self.spin_thread = threading.Thread(target=self.executor_.spin, daemon=True)
+        self.spin_thread.start()
+
         self.startPublisherSubscribers()
         self.initVars()
         # Lyapunov controller parameters
         params = LyapunovParams(K_P=conf.robot_params[self.robot_name]['k_p'], K_THETA=conf.robot_params[self.robot_name]['k_th'], DT=conf.robot_params[self.robot_name]['dt'])
         self.controller = LyapunovController(params=params)
         self.robot_state = Robot()
-        rate = ros.Rate(1/conf.robot_params[self.robot_name]['dt'])  # 100Hz loop, adjust as needed
+        rate = self.create_rate(1/conf.robot_params[self.robot_name]['dt'])  # 100Hz loop (sim time)
 
-        while not ros.is_shutdown():
-            try:
+        try:
+            while rclpy.ok():
                 # update kinematics
                 self.robot_state.x = self.basePoseW[0]
                 self.robot_state.y = self.basePoseW[1]
@@ -109,11 +120,15 @@ class Controller():
                     self.des_x, self.des_y, self.des_theta, self.v_d, self.omega_d, self.v_dot_d, self.omega_dot_d, traj_finished = self.trajectory.evalTraj(self.time)
                     if traj_finished:
                         print("Ending simulation...")
-                        self.plotData()
                         # send zero
                         self.send_commands(0., 0.)
-                        ros.signal_shutdown("Simulation finished")
-                        return
+                        self.plotData()
+                        break
+
+                if self.plan_finished:
+                    self.plan_finished = False
+                    self.send_commands(0., 0.)
+                    self.plotData()
 
                 #print(f"{self.robot_name} des_x: {self.des_x}, des_y: {self.des_y}")
 
@@ -122,20 +137,16 @@ class Controller():
 
                 self.send_commands(self.ctrl_v, self.ctrl_omega)
                 self.logData()
-                # wait for synconization of the control loop
+                # wait for synchronization of the control loop
                 rate.sleep()
                 # to avoid issues of dt 0.0009999
                 self.time = np.round(self.time + np.array([conf.robot_params[self.robot_name]['dt']]),  4)
 
-
-
-
-            except (ros.ROSInterruptException, ros.service.ServiceException):
-                self.send_commands(0., 0.)
-                self.plotData()
-                break
-
-
+        except KeyboardInterrupt:
+            self.send_commands(0., 0.)
+            self.plotData()
+        finally:
+            self.on_shutdown()
 
     def receive_reference(self, msg : Reference):
         # if np.linalg.norm(np.array([msg.x_d, msg.y_d]) - np.array([self.robot_state.x,self.robot_state.y])) > 1.0:
@@ -143,7 +154,8 @@ class Controller():
         #     return
         #
         if msg.plan_finished:
-            self.plotData()
+            # plotting must happen in the main thread (Tk): the control loop takes care of it
+            self.plan_finished = True
         else:
             self.des_x = msg.x_d
             self.des_y = msg.y_d
@@ -180,13 +192,13 @@ class Controller():
 
     def send_commands(self, liv_vel, ang_vel):
         # No need to change the convention because in the HW interface we use our conventtion (see ros_impedance_contoller_xx.yaml)
-        msg = Twist()
-        msg.linear.x = liv_vel
-        msg.linear.y = 0
-        msg.linear.z = 0
-        msg.angular.x = 0
-        msg.angular.y = 0
-        msg.angular.z = ang_vel
+        msg = Twist()  # ROS2 messages are strictly typed: fields must be python floats
+        msg.linear.x = float(np.squeeze(liv_vel))
+        msg.linear.y = 0.
+        msg.linear.z = 0.
+        msg.angular.x = 0.
+        msg.angular.y = 0.
+        msg.angular.z = float(np.squeeze(ang_vel))
         self.command_pub.publish(msg)
 
 
@@ -265,12 +277,14 @@ class Controller():
 
     def on_shutdown(self):
         print(f"[{self.robot_name}] received shutdown signal.")
-        ros.signal_shutdown("killed")
+        self.executor_.shutdown()
+        self.destroy_node()
+        rclpy.try_shutdown()
             
 
 def parse_args():
-    # Remove ROS remappings (e.g., __name:=) so argparse won't choke
-    argv = ros.myargv(argv=sys.argv)
+    # Remove ROS arguments (e.g., --ros-args -r __node:=...) so argparse won't choke
+    argv = rclpy.utilities.remove_ros_args(args=sys.argv)
     parser = argparse.ArgumentParser()
     parser.add_argument("--robot_id", type=int, default=1)
     parser.add_argument("--debug", type=str2bool, default=False, metavar="{true|false}")

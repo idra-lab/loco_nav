@@ -1,5 +1,7 @@
-#!/usr/bin/env python
-import rospy
+#!/usr/bin/env python3
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
 import numpy as np
 import cv2
 from nav_msgs.msg import OccupancyGrid
@@ -11,19 +13,21 @@ matplotlib.use('TkAgg')
 import math
 
 
-class MapToObstacles:
+LATCHED_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL, reliability=ReliabilityPolicy.RELIABLE)
+
+
+class MapToObstacles(Node):
     def __init__(self):
-        rospy.init_node("map_to_polygons")
+        super().__init__("map_to_polygons")
 
         # Get parameter from launch file (default = 0.05 if not provided)
-        step_m = rospy.get_param("~discretization_resolution", 0.05)
+        self.step_m = self.declare_parameter("discretization_resolution", 0.05).value
 
-        #Node subscribes to /map
-        self.map_sub = rospy.Subscriber("/map", OccupancyGrid, self.map_callback)
-        #latch publish only once and keep it alive
-        self.obs_pub = rospy.Publisher("/obstacles", ObstacleArrayMsg, queue_size=10, latch=True)
-        self.marker_pub = rospy.Publisher("/markers/obstacles", MarkerArray, queue_size=1, latch=True)
-        self.step_m = step_m
+        # Node subscribes to /map (map_server / slam_toolbox publish it transient local)
+        self.map_sub = self.create_subscription(OccupancyGrid, "/map", self.map_callback, LATCHED_QOS)
+        # latched: publish only once and keep it alive
+        self.obs_pub = self.create_publisher(ObstacleArrayMsg, "/obstacles", LATCHED_QOS)
+        self.marker_pub = self.create_publisher(MarkerArray, "/markers/obstacles", LATCHED_QOS)
 
     def map_callback(self, msg):
         # Convert occupancy grid to numpy image
@@ -85,10 +89,10 @@ class MapToObstacles:
             self.sampled_points = self.discretize_contour(cnt, msg.info.resolution, msg.info.origin, step_m=self.step_m)
             for (x, y) in self.sampled_points:
                 point = Point32()
-                point.x = x
-                point.y = y
+                point.x = float(x)
+                point.y = float(y)
                 obs.polygon.points.append(point)
-                obs.radius = self.step_m
+                obs.radius = float(self.step_m)
                 # Visualization marker (sphere per point)
                 m = Marker()
                 m.header = msg.header
@@ -97,13 +101,13 @@ class MapToObstacles:
                 m.id = len(markers.markers)
                 m.type = Marker.SPHERE
                 m.action = Marker.ADD
-                m.pose.position.x = x
-                m.pose.position.y = y
+                m.pose.position.x = float(x)
+                m.pose.position.y = float(y)
                 m.pose.position.z = 0.05
-                m.pose.orientation.x = 0
-                m.pose.orientation.y = 0
-                m.pose.orientation.z =0
-                m.pose.orientation.w =1
+                m.pose.orientation.x = 0.0
+                m.pose.orientation.y = 0.0
+                m.pose.orientation.z = 0.0
+                m.pose.orientation.w = 1.0
                 m.scale.x = 0.2
                 m.scale.y = 0.2
                 m.scale.z = 0.2
@@ -139,11 +143,16 @@ class MapToObstacles:
                     last_x, last_y = x, y
         return points
 
-if __name__ == "__main__":
+def main():
+    rclpy.init()
+    node = MapToObstacles()
     try:
-        p = MapToObstacles()
-
-        rospy.spin()
-
-    except rospy.ROSInterruptException:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
         pass
+    node.destroy_node()
+    rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

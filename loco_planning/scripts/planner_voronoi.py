@@ -1,7 +1,9 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 import matplotlib
-matplotlib.use('TkAgg')
-import rospy
+import os
+matplotlib.use('TkAgg' if os.environ.get('DISPLAY') else 'Agg')  # Agg when running headless
+import rclpy
+import time
 from planner_base import PlannerParamsBase, PlannerBase
 from planners.voronoi import VoronoiBasePlanner
 import numpy as np
@@ -24,7 +26,7 @@ class VoronoiPlanner(PlannerBase):
     def goal_cb(self, msg):
         pass
 
-    #override obstacles_cb  (the only published by roslaunch loco_planning labyrinth.launch start_controller:=true)
+    #override obstacles_cb  (the only published by ros2 launch loco_planning labyrinth_amcl.launch.py start_controller:=true)
     def obstacles_cb(self, msg):
         if self.obstacles_ready:
             return
@@ -32,7 +34,7 @@ class VoronoiPlanner(PlannerBase):
             for p in obstacle.polygon.points:
                 self.obstacle_list.append([p.x, p.y])
         self.obstacles_ready = True
-        rospy.loginfo(f"Added {len(self.obstacle_list)} point obstacles, WAIT while constructing voronoi graph!")
+        self.loginfo(f"Added {len(self.obstacle_list)} point obstacles, WAIT while constructing voronoi graph!")
 
 
     # override callback
@@ -46,17 +48,23 @@ class VoronoiPlanner(PlannerBase):
 # ---------- Main ----------
 if __name__ == "__main__":
     planner = VoronoiPlanner(robot_radius=0.2, v_max=0.3, curvature_max=10., robot_name="limo0", debug=False)
-    planner.ros_init(start_simulation=True, launch_file="labyrinth_amcl.launch", custom_args=["discretization_resolution:=0.01"])
+    planner.ros_init(start_simulation=True, launch_file="labyrinth_amcl.launch.py", custom_args=["discretization_resolution:=0.01"])
 
-    #to test launch if start_simulation=False: roslaunch loco_planning labyrinth.launch start_controller:=true
+    #to test launch if start_simulation=False: ros2 launch loco_planning labyrinth_amcl.launch.py start_controller:=true
     # this will publish everything as obstacles discretized (i.e. no map_borders)
     planner.goal = np.array([5., 0., 0.])
 
-    while not rospy.is_shutdown():
-        # be sure you have received all messages
-        if not planner.computed_path and planner.obstacles_ready:
-            planner.path = planner.plan_path()
-            planning_done = planner.send_path(planner.path)
-            rospy.spin()  # keeps the process alive if you call it not in interactive mode
-            if planning_done:
-                break
+    try:
+        while rclpy.ok():
+            # be sure you have received all messages
+            if not planner.computed_path and planner.obstacles_ready:
+                planner.path = planner.plan_path()
+                planning_done = planner.send_path(planner.path)
+                planner.wait_until_done()  # keeps the process alive if you call it not in interactive mode
+                if planning_done:
+                    break
+            time.sleep(0.1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        planner.shutdown()

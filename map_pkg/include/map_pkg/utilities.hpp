@@ -1,30 +1,34 @@
 #pragma once
 
-#include "ros/ros.h"
-#include "geometry_msgs/Polygon.h"
 #include <cmath>
-#include <tuple>
 #include <sstream>
+#include <string>
+#include <tuple>
 #include <vector>
+
+#include "geometry_msgs/msg/polygon.hpp"
 #include "map_pkg/obstacle_struct.hpp"
+#include "rclcpp/rclcpp.hpp"
 
-// Removed rmw_qos_profile_custom – not used in ROS 1
+// Latched-like QoS: late subscribers (e.g. the planner) immediately receive the last message
+inline rclcpp::QoS latched_qos() { return rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local(); }
 
-inline bool equal_sizes (std::vector<size_t> sizes){
-  for (uint i=0; i<sizes.size()-1; i++){
-    for (uint j=i+1; j<sizes.size(); j++){
-      if (sizes[i] != sizes[j])
-        return false;
+inline bool equal_sizes(std::vector<size_t> sizes)
+{
+  for (size_t i = 0; i + 1 < sizes.size(); i++) {
+    for (size_t j = i + 1; j < sizes.size(); j++) {
+      if (sizes[i] != sizes[j]) return false;
     }
   }
   return true;
 }
 
-template<typename T = double>
-inline std::string to_string(std::vector<T> vect){
+template <typename T = double>
+inline std::string to_string(std::vector<T> vect)
+{
   std::stringstream ss;
   ss << "[";
-  for (const auto& v : vect){ ss << v << ", "; }
+  for (const auto& v : vect) { ss << v << ", "; }
   ss << "]";
   return ss.str();
 }
@@ -32,6 +36,6 @@ inline std::string to_string(std::vector<T> vect){
 using Point = std::tuple<double, double>;
 
 std::vector<Point> create_hexagon_v(double dx);
-geometry_msgs::Polygon create_hexagon(double dx);
+geometry_msgs::msg::Polygon create_hexagon(double dx);
 std::vector<Point> create_rectangle_v(double dx, double dy, double x = 0.0, double y = 0.0, double yaw = 0.0);
-geometry_msgs::Polygon create_rectangle(double dx, double dy, double x = 0.0, double y = 0.0, double yaw = 0.0);
+geometry_msgs::msg::Polygon create_rectangle(double dx, double dy, double x = 0.0, double y = 0.0, double yaw = 0.0);

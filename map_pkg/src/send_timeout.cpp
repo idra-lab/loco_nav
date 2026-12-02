@@ -1,97 +1,31 @@
-// -*- coding: utf-8 -*-
-#include <ros/ros.h>
-
-#include "std_msgs/Int32.h"
-
-#include <string>
+// Publishes the time (s) given to collect the victims on /victims_timeout (latched)
+#include <memory>
 
 #include "map_pkg/utilities.hpp"
+#include "rclcpp/rclcpp.hpp"
+#include "std_msgs/msg/int32.hpp"
 
-using MsgType = std_msgs::Int32;
-
-/**
- * @brief Class to publish the timeout of the victims in seconds.
- */
-class SendTimeout
+class SendTimeout : public rclcpp::Node
 {
-private:
-  int32_t timeout_;
-  ros::NodeHandle nh_;                 // private (~) namespace
-  ros::Publisher publisher_;           // /victims_timeout
-
 public:
-  explicit SendTimeout() : timeout_(0), nh_("~") {}
-
-  bool configure()
+  SendTimeout() : Node("send_timeout")
   {
-    ros::Duration(1.0).sleep();  // sleep for 1 seconds to wait map is generated
-     // Wait until the parameter exists
-     while (!nh_.hasParam("/_/send_timeout/ros__parameters/victims_timeout")) {
-        ros::Duration(0.1).sleep();  // 100 ms
-     }
-    nh_.param("/_/send_timeout/ros__parameters/victims_timeout", timeout_, 0);
-
-    // if (this->timeout_ == 0){
-    //   this->find_timeout();
-    // }
-
-    // Latched publisher to emulate ROS2 QoS KeepLast(1) for a one-shot value
-    publisher_ = nh_.advertise<MsgType>("/victims_timeout", 1, /*latch=*/true);
-
-    ROS_INFO("send_timeout configured with timeout %d", timeout_);
-    return true;
-  }
-
-  bool activate()
-  {
-    ROS_INFO("Activating node send_timeout.");
-    publish_timeout();
-    ROS_INFO("Timeout published, node activated.");
-    return true;
-  }
-
-  bool deactivate()
-  {
-    ROS_INFO("Deactivating node send_timeout.");
-    return true;
-  }
-
-  bool cleanup()
-  {
-    ROS_INFO("Cleaning up node send_timeout.");
-    return true;
-  }
-
-  bool shutdown()
-  {
-    ROS_INFO("Shutting down node send_timeout.");
-    return true;
+    int timeout = declare_parameter<int>("victims_timeout", 0);
+    pub_ = create_publisher<std_msgs::msg::Int32>("/victims_timeout", latched_qos());
+    std_msgs::msg::Int32 msg;
+    msg.data = timeout;
+    pub_->publish(msg);
+    RCLCPP_INFO(get_logger(), "send_timeout published timeout %d", timeout);
   }
 
 private:
-  void publish_timeout()
-  {
-    MsgType msg;
-    msg.data = timeout_;
-    publisher_.publish(msg);
-  }
-
-  void find_timeout()
-  {
-    timeout_ = 10;
-  }
+  rclcpp::Publisher<std_msgs::msg::Int32>::SharedPtr pub_;
 };
 
-
-int main (int argc, char * argv[])
+int main(int argc, char* argv[])
 {
-  ros::init(argc, argv, "send_timeout");
-
-  SendTimeout node;
-  if (!node.configure()) return 1;
-  if (!node.activate())  return 1;
-
-  // Keep alive so late subscribers get the latched message
-  ros::spin();
+  rclcpp::init(argc, argv);
+  rclcpp::spin(std::make_shared<SendTimeout>());
+  rclcpp::shutdown();
   return 0;
 }

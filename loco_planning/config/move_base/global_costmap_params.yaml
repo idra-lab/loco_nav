@@ -1,8 +1,0 @@
-global_costmap:
-  global_frame: map
-  robot_base_frame: limo0/base_link
-  update_frequency: 3.0
-  publish_frequency: 2.0
-  static_map: true
-  transform_tolerance: 0.5
-   

@@ -1,205 +1,103 @@
-// -*- coding: utf-8 -*-
-#include <ros/ros.h>
-
+// Publishes the obstacles on /obstacles (obstacles_msgs/ObstacleArrayMsg) at 5 Hz
 #include <chrono>
-#include <functional>
 #include <memory>
 #include <string>
-#include <unistd.h>
-
-#include <iostream>
-#include <random>
-#include <fstream>
-#include <sstream>
 #include <vector>
 
-#include "geometry_msgs/Point32.h"
-#include "geometry_msgs/Polygon.h"
-#include "geometry_msgs/PolygonStamped.h"
-#include "geometry_msgs/PoseArray.h"
-#include "obstacles_msgs/ObstacleArrayMsg.h"
-#include "obstacles_msgs/ObstacleMsg.h"
-#include "std_msgs/Header.h"
-
-#include "tf2/LinearMath/Matrix3x3.h"
-#include "tf2/LinearMath/Quaternion.h"
-
+#include "geometry_msgs/msg/point32.hpp"
+#include "geometry_msgs/msg/polygon.hpp"
 #include "map_pkg/utilities.hpp"
+#include "obstacles_msgs/msg/obstacle_array_msg.hpp"
+#include "obstacles_msgs/msg/obstacle_msg.hpp"
+#include "rclcpp/rclcpp.hpp"
 
-class ObstaclesPublisher
+using namespace std::chrono_literals;
+
+class ObstaclesPublisher : public rclcpp::Node
 {
-private:
-  ros::NodeHandle nh_;   // private (~) namespace
-  ros::Publisher  pub_;  // /obstacles
-
-  // Data obtained from parameters
-  struct Data {
-    std::vector<std::string> vect_type;
-    std::vector<double> vect_x;
-    std::vector<double> vect_y;
-    std::vector<double> vect_yaw;
-    std::vector<double> vect_dim_x;
-    std::vector<double> vect_dim_y;
-  } data;
-
-  std::vector<Obstacle> gates; // kept for parity
-
 public:
-  ObstaclesPublisher() : nh_("~")
+  ObstaclesPublisher() : Node("send_obstacles")
   {
-    ROS_INFO("Node created.");
-    pub_ = nh_.advertise<obstacles_msgs::ObstacleArrayMsg>("/obstacles", 1, /*latch=*/false);
-    ros::Duration(0.3).sleep();
-  }
+    declare_parameter<int>("n_obstacles", 3);
+    declare_parameter<bool>("no_cylinders", false);
+    declare_parameter<bool>("no_boxes", false);
+    declare_parameter<double>("min_size", 0.5);
+    declare_parameter<double>("max_size", 1.5);
+    auto vect_type = declare_parameter<std::vector<std::string>>("vect_type", std::vector<std::string>{});
+    auto vect_x = declare_parameter<std::vector<double>>("vect_x", std::vector<double>{});
+    auto vect_y = declare_parameter<std::vector<double>>("vect_y", std::vector<double>{});
+    auto vect_yaw = declare_parameter<std::vector<double>>("vect_yaw", std::vector<double>{});
+    auto vect_dim_x = declare_parameter<std::vector<double>>("vect_dim_x", std::vector<double>{});
+    auto vect_dim_y = declare_parameter<std::vector<double>>("vect_dim_y", std::vector<double>{});
 
-  bool configure()
-  {
-    // Obstacle parameters
-    // (Declare/get equivalents in ROS1)
-    int n_obstacles = 3;
-    bool no_cylinders = false, no_boxes = false;
-    double min_size = 0.5, max_size = 1.5;
+    RCLCPP_INFO(get_logger(), "vect_type: %s", to_string(vect_type).c_str());
+    RCLCPP_INFO(get_logger(), "vect_x: %s", to_string(vect_x).c_str());
+    RCLCPP_INFO(get_logger(), "vect_y: %s", to_string(vect_y).c_str());
+    RCLCPP_INFO(get_logger(), "vect_yaw: %s", to_string(vect_yaw).c_str());
+    RCLCPP_INFO(get_logger(), "vect_dim_x: %s", to_string(vect_dim_x).c_str());
+    RCLCPP_INFO(get_logger(), "vect_dim_y: %s", to_string(vect_dim_y).c_str());
 
-    // Wait until the parameter exists
-     while (!nh_.hasParam("/_/send_obstacles/ros__parameters/n_obstacles")) {
-        ros::Duration(0.1).sleep();  // 100 ms
-     }
-
-    nh_.param("/_/send_obstacles/ros__parameters/n_obstacles", n_obstacles, n_obstacles);
-    nh_.param("/_/send_obstacles/ros__parameters/no_cylinders", no_cylinders, no_cylinders);
-    nh_.param("/_/send_obstacles/ros__parameters/no_boxes", no_boxes, no_boxes);
-    nh_.param("/_/send_obstacles/ros__parameters/min_size", min_size, min_size);
-    nh_.param("/_/send_obstacles/ros__parameters/max_size", max_size, max_size);
-
-    if (!nh_.getParam("/_/send_obstacles/ros__parameters/vect_type", data.vect_type)) data.vect_type.clear();
-    if (!nh_.getParam("/_/send_obstacles/ros__parameters/vect_x",    data.vect_x))    data.vect_x.clear();
-    if (!nh_.getParam("/_/send_obstacles/ros__parameters/vect_y",    data.vect_y))    data.vect_y.clear();
-    if (!nh_.getParam("/_/send_obstacles/ros__parameters/vect_yaw",  data.vect_yaw))  data.vect_yaw.clear();
-    if (!nh_.getParam("/_/send_obstacles/ros__parameters/vect_dim_x",data.vect_dim_x))data.vect_dim_x.clear();
-    if (!nh_.getParam("/_/send_obstacles/ros__parameters/vect_dim_y",data.vect_dim_y))data.vect_dim_y.clear();
-
-    // Print parameters values
-    ROS_INFO("Parameters:");
-    ROS_INFO("vect_type: %s", to_string(data.vect_type).c_str());
-    ROS_INFO("vect_x: %s",    to_string(data.vect_x).c_str());
-    ROS_INFO("vect_y: %s",    to_string(data.vect_y).c_str());
-    ROS_INFO("vect_yaw: %s",  to_string(data.vect_yaw).c_str());
-    ROS_INFO("vect_dim_x: %s",to_string(data.vect_dim_x).c_str());
-    ROS_INFO("vect_dim_y: %s",to_string(data.vect_dim_y).c_str());
-
-    if (!equal_sizes({data.vect_type.size(), data.vect_x.size(), data.vect_y.size(),
-                      data.vect_yaw.size(), data.vect_dim_x.size(), data.vect_dim_y.size()}))
-    {
-      ROS_ERROR("The number of elements in the vectors type, x (%zu), y (%zu), yaw (%zu) and the dimensions must be the same.",
-                data.vect_x.size(), data.vect_y.size(), data.vect_yaw.size());
-      return false;
+    if (!equal_sizes({vect_type.size(), vect_x.size(), vect_y.size(), vect_yaw.size(), vect_dim_x.size(),
+                      vect_dim_y.size()})) {
+      throw std::runtime_error("The number of elements in the vectors type, x, y, yaw and dimensions must be the same.");
     }
 
-    return true;
-  }
-
-  bool activate()
-  {
-    //ROS_INFO("Activating node send_obstacles.");
-
-    std::vector<Obstacle> obstacles;
-    obstacles.reserve(data.vect_x.size());
-
-    for (size_t i = 0; i < data.vect_type.size(); ++i) {
-      const std::string& t = data.vect_type[i];
-
-      if (t == "cylinder") {
-        Obstacle obs;
-        obs.radius = data.vect_dim_x[0];   // keep parity with ROS2 code
-        obs.x = data.vect_x[i];
-        obs.y = data.vect_y[i];
-        obs.dx = 0.0;
-        obs.dy = 0.0;
-        obs.yaw = 0.0;
+    for (size_t i = 0; i < vect_type.size(); ++i) {
+      Obstacle obs;
+      obs.x = vect_x[i];
+      obs.y = vect_y[i];
+      if (vect_type[i] == "cylinder") {
+        obs.radius = vect_dim_x[i];
+        obs.dx = obs.dy = obs.yaw = 0.0;
         obs.type = OBSTACLE_TYPE::CYLINDER;
-        obstacles.push_back(obs);
-      } else if (t == "box") {
-        Obstacle obs;
+      } else if (vect_type[i] == "box") {
         obs.radius = 0.0;
-        obs.x = data.vect_x[i];
-        obs.y = data.vect_y[i];
-        obs.dx = data.vect_dim_x[i];
-        obs.dy = data.vect_dim_y[i];
-        obs.yaw = data.vect_yaw[i];
+        obs.dx = vect_dim_x[i];
+        obs.dy = vect_dim_y[i];
+        obs.yaw = vect_yaw[i];
         obs.type = OBSTACLE_TYPE::BOX;
-        obstacles.push_back(obs);
       } else {
-        ROS_ERROR("Type %s is not valid. It must be either cylinder or box.", t.c_str());
-        return false;
+        throw std::runtime_error("Type " + vect_type[i] + " is not valid. It must be either cylinder or box.");
       }
-
-      // If you have valid_position(...) util, keep parity with the original (commented out)
-      // if (!valid_position(this->data.map_name, this->data.dx, this->data.dy, obstacles.back(), {obstacles, this->gates})) {
-      //   ROS_ERROR("The Obstacle %s is not valid.", t.c_str());
-      //   return false;
-      // }
+      obstacles_.push_back(obs);
     }
 
-    //ROS_INFO("Publishing %zu obstacles", obstacles.size());
-    publish_obstacles(obstacles);
-    return true;
+    pub_ = create_publisher<obstacles_msgs::msg::ObstacleArrayMsg>("/obstacles", latched_qos());
+    timer_ = create_wall_timer(200ms, [this]() { publish(); });
   }
 
 private:
-  void publish_obstacles(std::vector<Obstacle>& obstacles)
+  void publish()
   {
-    obstacles_msgs::ObstacleArrayMsg msg;
-
-    std_msgs::Header hh;
-    hh.stamp = ros::Time::now();
-    hh.frame_id = "map";
-    msg.header = hh;
-
-    for (const auto& o : obstacles) {
-      //ROS_INFO("Publishing Obstacle: %s x=%f, y=%f, yaw=%f, radius=%f, dx=%f, dy=%f", (o.type == OBSTACLE_TYPE::BOX ? "box" : "cylinder"), o.x, o.y, o.yaw, o.radius, o.dx, o.dy);
-
-      obstacles_msgs::ObstacleMsg obs;
+    obstacles_msgs::msg::ObstacleArrayMsg msg;
+    msg.header.stamp = now();
+    msg.header.frame_id = "map";
+    for (const auto& o : obstacles_) {
+      obstacles_msgs::msg::ObstacleMsg obs;
       if (o.type == OBSTACLE_TYPE::CYLINDER) {
-        geometry_msgs::Point32 point;
+        geometry_msgs::msg::Point32 point;
         point.x = static_cast<float>(o.x);
         point.y = static_cast<float>(o.y);
         point.z = 0.0f;
-
-        geometry_msgs::Polygon pol;
-        pol.points.push_back(point);
-
-        obs.polygon = pol;
+        obs.polygon.points.push_back(point);
         obs.radius = o.radius;
       } else {
-        geometry_msgs::Polygon pol = create_rectangle(o.dx, o.dy, o.x, o.y, o.yaw);
-        obs.polygon = pol;
+        obs.polygon = create_rectangle(o.dx, o.dy, o.x, o.y, o.yaw);
       }
       msg.obstacles.push_back(obs);
     }
-
-    pub_.publish(msg);
-    //ROS_INFO("Published %zu obstacles on /obstacles", msg.obstacles.size());
+    pub_->publish(msg);
   }
-};
 
+  std::vector<Obstacle> obstacles_;
+  rclcpp::Publisher<obstacles_msgs::msg::ObstacleArrayMsg>::SharedPtr pub_;
+  rclcpp::TimerBase::SharedPtr timer_;
+};
 
 int main(int argc, char* argv[])
 {
-  ros::init(argc, argv, "send_obstacles");
-  ObstaclesPublisher node;
-
-  if (!node.configure()) {
-    ROS_FATAL("Configuration failed.");
-    return 1;
-  }
-  ros::Rate rate(5);
-  while (ros::ok()){
-      if (!node.activate()) { ROS_FATAL("Obstacle publish failed.");
-        return 1;
-      }
-    rate.sleep();
-  }
-
-  ros::spin();
+  rclcpp::init(argc, argv);
+  rclcpp::spin(std::make_shared<ObstaclesPublisher>());
+  rclcpp::shutdown();
   return 0;
 }
