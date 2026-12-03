@@ -1,6 +1,6 @@
 import numpy as np
 import pulp as pl
-from planners.prm import PRM
+from prm import PRM
 import math
 import itertools
 import matplotlib.pyplot as plt
@@ -12,16 +12,17 @@ def euclid(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 def shortest_path(src, dst, V, E):
-    dist, prev = dijkstra(src, V, E)
-    if math.isinf(dist[dst]):
+    distance, parent = dijkstra(src, V, E)
+    if math.isinf(distance[dst]):
         return [], float('inf')
     path = []
     cur = dst
     while cur is not None:
         path.append(cur)
-        if cur == src: break
-        cur = prev[cur]
-    return path[::-1], dist[dst]
+        if cur == src:
+            break
+        cur = parent[cur]
+    return path[::-1], distance[dst]
 
 
 def dijkstra(source, V, E):
@@ -80,6 +81,7 @@ def solve_orienteering_brute_force(V, E, victims, scores, start, end, Dmax):
     for k in range(0, len(victims) + 1):
         for subset in itertools.combinations(victims, k):
             for perm in itertools.permutations(subset):
+                #add start and end node
                 seq = [start] + list(perm) + [end]
                 length = 0.0
                 feasible = True
@@ -100,10 +102,14 @@ def solve_orienteering_brute_force(V, E, victims, scores, start, end, Dmax):
     full_path = []
     if best["best_tour"]:
         for a, b in zip(best["best_tour"][:-1], best["best_tour"][1:]):
+            #For each consecutive victims, shortest_path returns the full PRM node sequence between them
             seg, _ = shortest_path(a, b, V, E)
             if not full_path:
+                #append all for first segment
                 full_path.extend(seg)
             else:
+                #Each segment starts with the node the previous segment ended on,
+                # concatenating them directly would repeat every city, so avoid the first
                 full_path.extend(seg[1:])
 
     return best, full_path
@@ -149,7 +155,7 @@ def visualization(V, start, end, victims, best, full_path):
 
     # Draw optimal full_path
     for a, b in zip(full_path[:-1], full_path[1:]):
-        plt.plot([a[0], b[0]], [a[1], b[1]], color="red", linewidth=2.5)
+        plt.plot([a[0], b[0]], [a[1], b[1]], color="blue", linewidth=2.5)
 
     # Plot start and victims
     for node in V:
@@ -210,7 +216,7 @@ def solve_orienteering_pulp(V, E, victims, scores, start, end, Dmax):
                 dist[(i, j)] = d
 
     # ---- MILP model ----
-    model = pl.LpProblem("Orienteering_Vansteenwegen", pl.LpMaximize)
+    model = pl.LpProblem("Orienteering_Vansteenwegen", pl.LpMaximize) # different from TSP where we minimize
 
     # Decision variables
     x = pl.LpVariable.dicts("x", dist.keys(), 0, 1, cat="Binary")  # edge selection
@@ -231,8 +237,8 @@ def solve_orienteering_pulp(V, E, victims, scores, start, end, Dmax):
 
 
     # ---- Constraints ----
-    # (1) Start and End constraints
-    #start exacly one outgoing none incoming
+    # (1) Start and End constraints: start node has exacly one outgoing arc and none incoming
+
     # Collect all arcs that go OUT of the start node
     outgoing_arcs = []
     for j in key_nodes[1:]:  # j = 2 .. N
@@ -250,7 +256,9 @@ def solve_orienteering_pulp(V, E, victims, scores, start, end, Dmax):
     incoming_sum = pl.lpSum(incoming_arcs)
     model += incoming_sum == 0, "start_in"
 
-    # End: exactly one incoming, none outgoing
+
+    # End: exactly one arc incoming, none outgoing
+
     # Collect all arcs that go OUT of the end node
     outgoing_arcs = []
     for i in key_nodes[:-1]:  # i = 1 .. N-1
@@ -307,7 +315,7 @@ def solve_orienteering_pulp(V, E, victims, scores, start, end, Dmax):
     model.solve(pl.PULP_CBC_CMD(msg=False))
     print("Solver status:", pl.LpStatus[model.status])
 
-    # ---- Extract results ----
+    # ---- Extract results (only unitary X) ----
     arcs_chosen = [(i, j) for (i, j) in x if pl.value(x[(i, j)]) > 0.5]
     best_score = pl.value(model.objective)
     total_length = sum(dist[a] for a in arcs_chosen)
